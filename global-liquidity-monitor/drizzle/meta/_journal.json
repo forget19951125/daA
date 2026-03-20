@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "mysql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "5",
+      "when": 1773917139040,
+      "tag": "0000_special_next_avengers",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "5",
+      "when": 1773917468294,
+      "tag": "0001_aromatic_scalphunter",
+      "breakpoints": true
+    }
+  ]
+}

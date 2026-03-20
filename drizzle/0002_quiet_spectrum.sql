@@ -1,0 +1,1 @@
+ALTER TABLE `stock_signals` MODIFY COLUMN `signalType` enum('bull','bear','zjxc_long','zjxc_short') NOT NULL;

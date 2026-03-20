@@ -1,0 +1,6 @@
+# Python 扫描器依赖（server/scanner/scanner.py）
+# 安装: pip3 install -r requirements-scanner.txt
+mysql-connector-python
+pandas
+akshare
+requests

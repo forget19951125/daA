@@ -1,0 +1,48 @@
+{
+  "version": "7",
+  "dialect": "mysql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "5",
+      "when": 1773218590063,
+      "tag": "0000_slimy_thunderball",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "5",
+      "when": 1773218737827,
+      "tag": "0001_real_christian_walker",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1773221565371,
+      "tag": "0002_quiet_spectrum",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "5",
+      "when": 1773227739106,
+      "tag": "0003_tranquil_revanche",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1773243739427,
+      "tag": "0004_dark_wild_child",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "5",
+      "when": 1773297918497,
+      "tag": "0005_smart_sauron",
+      "breakpoints": true
+    }
+  ]
+}
