@@ -39,8 +39,8 @@ export const stockSignals = mysqlTable(
     stockCode: varchar("stockCode", { length: 10 }).notNull(),
     /** 股票名称 */
     stockName: varchar("stockName", { length: 50 }).notNull(),
-    /** 信号类型: bull=超级趋势多头, bear=超级趋势空头, zjxc_long=吸筹DMI多头, zjxc_short=吸筹DMI空头 */
-    signalType: mysqlEnum("signalType", ["bull", "bear", "zjxc_long", "zjxc_short"]).notNull(),
+    /** 信号类型: bull=超级趋势多头, bear=超级趋势空头, zjxc_long=吸筹DMI多头, zjxc_short=吸筹DMI空头, qsdd=趋势起点 */
+    signalType: mysqlEnum("signalType", ["bull", "bear", "zjxc_long", "zjxc_short", "qsdd"]).notNull(),
     /** 信号触发日期 YYYYMMDD */
     signalDate: varchar("signalDate", { length: 10 }).notNull(),
     /** 收盘价 */

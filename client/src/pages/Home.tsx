@@ -33,6 +33,7 @@ import {
   Building2,
   X,
   Users,
+  Zap,
 } from "lucide-react";
 import { Link } from "wouter";
 import { getLoginUrl } from "@/const";
@@ -60,6 +61,7 @@ const SIGNAL_TABS = [
   { value: "bear", label: "▼ Bear 空头" },
   { value: "zjxc_long", label: "↑ 多信号" },
   { value: "zjxc_short", label: "↓ 空信号" },
+  { value: "qsdd", label: "◆ 趋势起点" },
 ];
 
 function SortIcon({ field, sortBy, sortDir }: { field: string; sortBy: string; sortDir: SortDir }) {
@@ -220,6 +222,7 @@ export default function Home() {
     { key: "bear", label: "Bear 空头", icon: <TrendingDown className="w-4 h-4" />, color: "text-red-400", bg: "bg-red-400/10 border-red-400/20" },
     { key: "zjxc_long", label: "多信号", icon: <Activity className="w-4 h-4" />, color: "text-amber-400", bg: "bg-amber-400/10 border-amber-400/20" },
     { key: "zjxc_short", label: "空信号", icon: <BarChart2 className="w-4 h-4" />, color: "text-sky-400", bg: "bg-sky-400/10 border-sky-400/20" },
+    { key: "qsdd", label: "趋势起点", icon: <Zap className="w-4 h-4" />, color: "text-violet-400", bg: "bg-violet-400/10 border-violet-400/20" },
   ];
 
   return (
@@ -240,6 +243,12 @@ export default function Home() {
           <ScanStatus onScanComplete={() => { refetchSignals(); refetchSummary(); }} />
 
           <div className="flex items-center gap-2 border-l border-border pl-3">
+            <Link href="/intraday">
+              <Button variant="ghost" size="sm" className="gap-2 h-8 text-xs">
+                <Activity className="w-3.5 h-3.5 text-amber-400" />
+                <span className="hidden sm:inline">盘中选股</span>
+              </Button>
+            </Link>
             {isAuthenticated ? (
               <>
                 <Link href="/watchlist">

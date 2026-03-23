@@ -38,9 +38,11 @@ err_samples = []
 
 for i, code in enumerate(codes):
     try:
-        df = ak.stock_zh_a_hist(symbol=code, period="daily", start_date="20260301", end_date=scan_date, adjust="qfq")
+        symbol = f"sh{code}" if code.startswith(("6", "9")) else f"sz{code}"
+        df = ak.stock_zh_a_daily(symbol=symbol, adjust="qfq", start_date="20260301", end_date=scan_date)
         if df is not None and len(df) > 0:
-            last = str(df.iloc[-1]['日期']).replace("-", "")
+            date_col = "date" if "date" in df.columns else "日期"
+            last = str(df.iloc[-1][date_col]).replace("-", "")
             if last == scan_date:
                 ok += 1
             else:

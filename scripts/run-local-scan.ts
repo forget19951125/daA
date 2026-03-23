@@ -11,6 +11,7 @@ import "dotenv/config";
 import { spawn } from "child_process";
 import path from "path";
 import { fileURLToPath } from "url";
+import { getPythonBin } from "../server/_core/env";
 import { createScanJob } from "../server/db";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -39,9 +40,11 @@ function getScanDate(): string {
 }
 
 async function main() {
-  const scanDate = process.argv[2] || getScanDate();
+  const isTest = process.argv[2] === "--test";
+  const scanDate = isTest ? (process.argv[3] || "20260320") : (process.argv[2] || getScanDate());
   if (!/^\d{8}$/.test(scanDate)) {
     console.error("Usage: pnpm run scan:local [YYYYMMDD]");
+    console.error("       pnpm run scan:local --test [YYYYMMDD]  # 测试模式，仅 3 只股票定位卡点");
     process.exit(1);
   }
 
@@ -51,26 +54,36 @@ async function main() {
     process.exit(1);
   }
 
-  console.log(`[LocalScan] Creating job for ${scanDate}...`);
-  const jobId = await createScanJob(scanDate);
-  console.log(`[LocalScan] Job ${jobId} created, starting scanner...`);
-
   const projectRoot = path.resolve(__dirname, "..");
   const scannerPath = path.join(projectRoot, "server", "scanner", "scanner.py");
-  const pythonBin = process.env.PYTHON_PATH || "python3";
+  const pythonBin = getPythonBin();
 
   const cleanEnv = { ...process.env, DATABASE_URL: dbUrl };
   delete (cleanEnv as Record<string, unknown>).PYTHONHOME;
   delete (cleanEnv as Record<string, unknown>).PYTHONPATH;
-  // 清除代理，避免直连东方财富时走代理导致失败
   delete (cleanEnv as Record<string, unknown>).HTTP_PROXY;
   delete (cleanEnv as Record<string, unknown>).HTTPS_PROXY;
   delete (cleanEnv as Record<string, unknown>).http_proxy;
   delete (cleanEnv as Record<string, unknown>).https_proxy;
 
+  let jobId: number | undefined;
+  if (!isTest) {
+    console.log(`[LocalScan] Creating job for ${scanDate}...`);
+    jobId = await createScanJob(scanDate);
+    console.log(`[LocalScan] Job ${jobId} created, starting scanner...`);
+  }
+
+  const scannerArgs = isTest
+    ? [scannerPath, "--test", "--scan-date", scanDate]
+    : [scannerPath, "--job-id", String(jobId!), "--scan-date", scanDate, "--workers", "1"];
+
+  if (isTest) {
+    console.log(`[LocalScan] Test mode: 3 stocks, scan_date=${scanDate}`);
+  }
+
   const child = spawn(
     pythonBin,
-    [scannerPath, "--job-id", String(jobId), "--scan-date", scanDate, "--workers", "10"],
+    scannerArgs,
     {
       cwd: projectRoot,
       env: cleanEnv,

@@ -7,6 +7,7 @@ A股技术指标计算引擎
   bear       - SuperTrend 趋势转为空头（trend: 1 → -1）
   zjxc_long  - ZJXC_DMI 多信号（mairu_fast）
   zjxc_short - ZJXC_DMI 空信号（maichu_fast）
+  qsdd       - 趋势起点：庄家上穿散户 + 40天内连板<4（排除妖股）
 """
 import numpy as np
 import pandas as pd
@@ -284,6 +285,90 @@ def calc_zjxc_dmi_signals(
     return zjxc_long, zjxc_short, di_plus, di_minus, adx
 
 
+# ─── 趋势起点信号（通达信公式）──────────────────────────────────────────────────
+def _get_limit_pct(stock_code: str) -> float:
+    """根据股票代码返回涨停幅度：沪/深主板10%，创业板/科创板20%，北交所30%"""
+    code = str(stock_code).zfill(6)
+    if code.startswith(('4', '8')):
+        return 0.3  # 北交所
+    if code.startswith(('30', '68')):
+        return 0.2  # 创业板、科创板
+    return 0.1  # 沪深主板 60/00/90
+
+
+def calc_trend_start_signal(
+    df: pd.DataFrame,
+    stock_code: str,
+    M: int = 55,
+    N: int = 34,
+    lbts_window: int = 40,
+    lbts_max: int = 4,
+) -> pd.Series:
+    """
+    趋势起点信号，对应通达信公式：
+      XG := CROSS(庄家,散户) AND HHV(LBTS,40)<4
+
+    核心逻辑：
+      - 散户 = 100*(HHV(HIGH,M)-CLOSE)/(HHV(HIGH,M)-LLV(LOW,M))
+      - 庄家 = EMA(J,6)，J=3*K-2*D，K/D 来自 34 日 RSV 的 SMA(3)
+      - 涨停 = C=H AND C>=REF(C,1)*(1+涨跌幅)
+      - LBTS = 连续涨停天数（BARSLASTCOUNT）
+      - 信号 = 庄家上穿散户 AND 40天内最大连板<4（排除妖股）
+    """
+    high = df['high']
+    low = df['low']
+    close = df['close']
+    n = len(df)
+
+    # 1. 散户、庄家（与 ZJXC 公式一致）
+    hhv_high = high.rolling(M, min_periods=1).max()
+    llv_low = low.rolling(M, min_periods=1).min()
+    denom = (hhv_high - llv_low).replace(0, np.nan)
+    sanhu = 100.0 * (hhv_high - close) / denom
+    sanhu = sanhu.fillna(50.0)
+
+    hhv34 = high.rolling(N, min_periods=1).max()
+    llv34 = low.rolling(N, min_periods=1).min()
+    denom34 = (hhv34 - llv34).replace(0, np.nan)
+    rsv = (close - llv34) / denom34 * 100.0
+    rsv = rsv.fillna(50.0)
+
+    k = rsv.rolling(3, min_periods=1).mean()
+    d = k.rolling(3, min_periods=1).mean()
+    j = 3.0 * k - 2.0 * d
+    zhuangjia = j.ewm(alpha=2.0 / (6 + 1), min_periods=1, adjust=False).mean()
+
+    # 2. 庄家上穿散户
+    crossover = (zhuangjia > sanhu) & (zhuangjia.shift(1) <= sanhu.shift(1))
+
+    # 3. 涨停判断：C=H AND C>=REF(C,1)*(1+涨跌幅)
+    limit_pct = _get_limit_pct(stock_code)
+    ref_close = close.shift(1)
+    zt_price = ref_close * (1.0 + limit_pct)
+    zt = (
+        (close >= high - 1e-6)  # C=H（允许浮点误差）
+        & (close >= zt_price - 1e-6)
+        & ref_close.notna()
+    )
+
+    # 4. LBTS：连续涨停天数（BARSLASTCOUNT）
+    lbts = np.zeros(n)
+    for i in range(n):
+        if zt.iloc[i]:
+            lbts[i] = 1 if i == 0 else (lbts[i - 1] + 1)
+        else:
+            lbts[i] = 0
+    lbts_series = pd.Series(lbts, index=df.index)
+
+    # 5. HHV(LBTS, 40)：40天内最大连板数
+    max_lbts = lbts_series.rolling(lbts_window, min_periods=1).max()
+
+    # 6. 信号：CROSS(庄家,散户) AND HHV(LBTS,40)<4
+    qsdd_signal = crossover & (max_lbts < lbts_max)
+
+    return qsdd_signal
+
+
 # ─── 单股扫描入口 ──────────────────────────────────────────────────────────────
 def scan_stock(df: pd.DataFrame, stock_code: str, stock_name: str, market: str,
                scan_date: str = None) -> list:
@@ -326,6 +411,8 @@ def scan_stock(df: pd.DataFrame, stock_code: str, stock_name: str, market: str,
         bull_sig, bear_sig, st_band, trend = calc_supertrend_signals(df)
         # ZJXC_DMI 多空
         zjxc_long, zjxc_short, di_plus, di_minus, adx = calc_zjxc_dmi_signals(df)
+        # 趋势起点
+        qsdd_signal = calc_trend_start_signal(df, stock_code)
         # ATR
         atr = calc_atr(df['high'], df['low'], df['close'])
 
@@ -368,6 +455,9 @@ def scan_stock(df: pd.DataFrame, stock_code: str, stock_name: str, market: str,
 
         if zjxc_short.iloc[today_idx]:
             signals.append({**base_signal, 'signalType': 'zjxc_short'})
+
+        if qsdd_signal.iloc[today_idx]:
+            signals.append({**base_signal, 'signalType': 'qsdd'})
 
     except Exception as e:
         import traceback

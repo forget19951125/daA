@@ -10,6 +10,7 @@ import { registerOAuthRoutes } from "./oauth";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
+import { getPythonBin } from "./env";
 import { startScheduler } from "../scheduler";
 import { getDb } from "../db";
 import { sql } from "drizzle-orm";
@@ -86,7 +87,7 @@ async function startServer() {
     });
     // 启动时补全缺失市值/机构/AI 的信号（每重启执行一次，单信号不重复）
     const scannerPath = path.join(process.cwd(), "server", "scanner", "scanner.py");
-    const pythonBin = process.env.PYTHON_PATH || "python3";
+    const pythonBin = getPythonBin();
     const cleanEnv: Record<string, string | undefined> = { ...process.env };
     delete cleanEnv.PYTHONHOME;
     delete cleanEnv.PYTHONPATH;

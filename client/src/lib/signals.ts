@@ -1,4 +1,4 @@
-export type SignalType = "bull" | "bear" | "zjxc_long" | "zjxc_short" | "all";
+export type SignalType = "bull" | "bear" | "zjxc_long" | "zjxc_short" | "qsdd" | "all";
 
 export const SIGNAL_CONFIG: Record<
   string,
@@ -35,6 +35,22 @@ export const SIGNAL_CONFIG: Record<
     bgColor: "bg-sky-400/10",
     borderColor: "border-sky-400/30",
     icon: "空",
+  },
+  qsdd: {
+    label: "趋势起点",
+    shortLabel: "趋势起点",
+    color: "text-violet-400",
+    bgColor: "bg-violet-400/10",
+    borderColor: "border-violet-400/30",
+    icon: "起",
+  },
+  panzhong: {
+    label: "盘中信号",
+    shortLabel: "盘中",
+    color: "text-amber-400",
+    bgColor: "bg-amber-400/10",
+    borderColor: "border-amber-400/30",
+    icon: "◆",
   },
 };
 

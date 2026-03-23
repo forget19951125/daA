@@ -34,15 +34,16 @@ def main():
     ok = 0
     for code in codes:
         try:
-            df = ak.stock_zh_a_hist(
-                symbol=code,
-                period="daily",
+            symbol = f"sh{code}" if code.startswith(("6", "9")) else f"sz{code}"
+            df = ak.stock_zh_a_daily(
+                symbol=symbol,
+                adjust="qfq",
                 start_date="20260301",
                 end_date=scan_date,
-                adjust="qfq"
             )
             if df is not None and len(df) > 0:
-                last_date = df.iloc[-1]["日期"]
+                date_col = "date" if "date" in df.columns else "日期"
+                last_date = df.iloc[-1][date_col]
                 last_str = last_date.strftime("%Y%m%d") if hasattr(last_date, "strftime") else str(last_date).replace("-", "")
                 has_today = last_str == scan_date
                 print(f"  {code}: OK, {len(df)} 条, 最新日期={last_str}, 含{scan_date}={has_today}")

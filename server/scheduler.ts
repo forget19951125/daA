@@ -4,6 +4,7 @@
  * 15:10 曾导致 0318 等日期仅 1 个信号（K 线快照未就绪），故推迟至 15:30
  * 在 server/_core/index.ts 中初始化
  */
+import { getPythonBin } from "./_core/env";
 import { createScanJob, getLatestScanJob } from "./db";
 import { spawn } from "child_process";
 import path from "path";
@@ -84,14 +85,13 @@ async function triggerDailyScan() {
     const scannerPath = path.join(process.cwd(), "server", "scanner", "scanner.py");
     const dbUrl = process.env.DATABASE_URL || "";
 
-    // PYTHON_PATH 可配置；默认用 python3 以兼容 macOS
-    const pythonBin = process.env.PYTHON_PATH || "python3";
+    const pythonBin = getPythonBin();
     const cleanEnv: Record<string, string | undefined> = { ...process.env, DATABASE_URL: dbUrl };
     delete cleanEnv.PYTHONHOME;
     delete cleanEnv.PYTHONPATH;
     const child = spawn(
       pythonBin,
-      [scannerPath, "--job-id", String(jobId), "--scan-date", scanDate, "--workers", "10"],
+      [scannerPath, "--job-id", String(jobId), "--scan-date", scanDate, "--workers", "1"],
       {
         env: cleanEnv,
         detached: false,

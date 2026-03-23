@@ -6,12 +6,14 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import Home from "./pages/Home";
 import WatchlistPage from "./pages/Watchlist";
+import IntradaySelectPage from "./pages/IntradaySelect";
 
 function Router() {
   return (
     <Switch>
       <Route path={"/"} component={Home} />
       <Route path={"/watchlist"} component={WatchlistPage} />
+      <Route path={"/intraday"} component={IntradaySelectPage} />
       <Route path={"/404"} component={NotFound} />
       <Route component={NotFound} />
     </Switch>

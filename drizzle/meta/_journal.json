@@ -43,6 +43,13 @@
       "when": 1773297918497,
       "tag": "0005_smart_sauron",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "5",
+      "when": 1773988320062,
+      "tag": "0006_mysterious_thundra",
+      "breakpoints": true
     }
   ]
 }

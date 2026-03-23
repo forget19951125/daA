@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { COOKIE_NAME } from "@shared/const";
 import { getSessionCookieOptions } from "./_core/cookies";
+import { getPythonBin } from "./_core/env";
 import { systemRouter } from "./_core/systemRouter";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import { invokeLLM } from "./_core/llm";
@@ -25,6 +26,7 @@ import {
 import { spawn } from "child_process";
 import path from "path";
 import { fileURLToPath } from "url";
+import { getIntradayList, fetchStockDetail } from "./intraday";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -65,15 +67,14 @@ async function spawnScanner(jobId: number, scanDate: string): Promise<number | u
   const scannerPath = path.join(process.cwd(), "server", "scanner", "scanner.py");
   const dbUrl = process.env.DATABASE_URL || "";
 
-  // PYTHON_PATH 可配置；默认用 python3 以兼容 macOS（/usr/bin/python3.11 在 macOS 上不存在）
-  const pythonBin = process.env.PYTHON_PATH || "python3";
+  const pythonBin = getPythonBin();
 
   // 清除 PYTHONHOME 和 PYTHONPATH，防止 tsx 进程的 uv/pyenv 环境污染
   const cleanEnv: Record<string, string | undefined> = { ...process.env, DATABASE_URL: dbUrl };
   delete cleanEnv.PYTHONHOME;
   delete cleanEnv.PYTHONPATH;
 
-  const child = spawn(pythonBin, [scannerPath, "--job-id", String(jobId), "--scan-date", scanDate, "--workers", "10"], {
+  const child = spawn(pythonBin, [scannerPath, "--job-id", String(jobId), "--scan-date", scanDate, "--workers", "1"], {
     env: cleanEnv,
     detached: false,
     stdio: ["ignore", "pipe", "pipe"],
@@ -129,6 +130,10 @@ function signalTypeLabel(type: string) {
     bear: "超级趋势空头 (Bear)",
     dmi_bull: "DMI 多头",
     dmi_bear: "DMI 空头",
+    zjxc_long: "多信号 (ZJXC)",
+    zjxc_short: "空信号 (ZJXC)",
+    qsdd: "趋势起点",
+    panzhong: "盘中信号",
   };
   return map[type] ?? type;
 }
@@ -482,6 +487,18 @@ export const appRouter = router({
         return { success: false, pools: [] };
       }
     }),
+  }),
+
+  // ─── 盘中选股（通达信 tjg.blk 结果）────────────────────────────────
+  intraday: router({
+    getList: publicProcedure.query(async () => {
+      return getIntradayList();
+    }),
+    getStockDetail: publicProcedure
+      .input(z.object({ stockCode: z.string() }))
+      .query(async ({ input }) => {
+        return fetchStockDetail(input.stockCode);
+      }),
   }),
 
   // ─── Notifications ────────────────────────────────────────────────────────

@@ -60,6 +60,21 @@ export function AnalysisPanel({
   const [reportTime, setReportTime] = useState<Date | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
 
+  // 盘中信号：补充股票名称、股东信息（DB 无记录时）
+  const needEnrich =
+    signal.signalType === "panzhong" &&
+    (signal.stockName === signal.stockCode || !(signal as any).holdersStr);
+  const { data: enrichedData, isLoading: isEnrichLoading } = trpc.intraday.getStockDetail.useQuery(
+    { stockCode: signal.stockCode },
+    { enabled: !!needEnrich }
+  );
+
+  const displayName = enrichedData?.name ?? signal.stockName;
+  const displayHoldersStr = enrichedData?.holdersStr ?? (signal as any).holdersStr;
+  const displayInstitutionFlags = enrichedData?.institutionFlags
+    ? JSON.stringify(enrichedData.institutionFlags)
+    : (signal as any).institutionFlags;
+
   const cfg = getSignalConfig(signal.signalType);
   const changeNum = Number(signal.changePercent);
   const isUp = changeNum > 0;
@@ -109,7 +124,7 @@ export function AnalysisPanel({
     setIsGenerating(true);
     generateMutation.mutate({
       stockCode: signal.stockCode,
-      stockName: signal.stockName,
+      stockName: displayName,
       signalType: signal.signalType,
       signalDate: signal.signalDate,
       closePrice: signal.closePrice ? Number(signal.closePrice) : null,
@@ -144,7 +159,7 @@ export function AnalysisPanel({
               {cfg.icon} {cfg.label}
             </Badge>
           </div>
-          <h2 className="text-lg font-bold truncate">{signal.stockName}</h2>
+          <h2 className="text-lg font-bold truncate">{displayName}</h2>
           <p className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1.5 flex-wrap">
             {formatDateStr(signal.signalDate)} · {signal.market ?? "A股"}
             {signal.industry && (
@@ -160,7 +175,7 @@ export function AnalysisPanel({
               variant="ghost"
               size="icon"
               className={isInWatchlist ? "text-amber-400" : "text-muted-foreground"}
-              onClick={() => onWatchlistToggle(signal.stockCode, signal.stockName)}
+              onClick={() => onWatchlistToggle(signal.stockCode, displayName)}
               title={isInWatchlist ? "移出自选股" : "加入自选股"}
             >
               {isInWatchlist ? <Star className="w-4 h-4 fill-current" /> : <StarOff className="w-4 h-4" />}
@@ -231,15 +246,31 @@ export function AnalysisPanel({
             </div>
           )}
 
-          {/* 机构持仓信息 */}
+          {/* 机构持仓 / 股东信息 */}
           {(() => {
-            const flagsJson = (signal as any).institutionFlags;
-            const holdersStr = (signal as any).holdersStr;
-            if (!flagsJson && !holdersStr) return null;
+            const flagsJson = displayInstitutionFlags;
+            const holdersStr = displayHoldersStr;
             let flags = { shebao: false, mingxing: false, guoqi: false, waizi: false };
-            try { if (flagsJson) flags = JSON.parse(flagsJson); } catch {}
+            try {
+              if (flagsJson) flags = JSON.parse(flagsJson);
+            } catch {}
             const hasFlags = flags.shebao || flags.mingxing || flags.guoqi || flags.waizi;
-            if (!hasFlags && !holdersStr) return null;
+            if (!hasFlags && !holdersStr) {
+              if (needEnrich && isEnrichLoading) {
+                return (
+                  <div className="bg-background rounded-lg p-3">
+                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1">
+                      <Users className="w-3 h-3" /> 股东信息
+                    </p>
+                    <p className="text-xs text-muted-foreground mt-2 flex items-center gap-2">
+                      <span className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+                      加载中...
+                    </p>
+                  </div>
+                );
+              }
+              return null;
+            }
             return (
               <div className="bg-background rounded-lg p-3 space-y-3">
                 <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1">
@@ -397,10 +428,19 @@ export function AnalysisPanel({
 
             {/* 无报告且未加载 */}
             {!report && !isGenerating && !isCacheLoading && (
-              <div className="bg-background rounded-lg p-4 text-center text-muted-foreground text-sm">
-                <Sparkles className="w-8 h-8 mx-auto mb-2 opacity-30" />
-                <p>点击「生成分析」获取 AI 基本面分析报告</p>
-                <p className="text-xs mt-1 opacity-60">包含政策面、消息面、市场情绪、机构持仓分析</p>
+              <div className="bg-muted/30 rounded-lg p-6 text-center border border-border/50">
+                <Sparkles className="w-10 h-10 mx-auto mb-3 text-primary/50" />
+                <p className="text-sm text-foreground/90 font-medium">点击「生成分析」获取 AI 基本面分析报告</p>
+                <p className="text-xs text-muted-foreground mt-2">包含政策面、消息面、市场情绪、机构持仓分析</p>
+                <Button
+                  size="sm"
+                  className="mt-4 gap-2"
+                  onClick={() => handleGenerate(false)}
+                  disabled={isGenerating}
+                >
+                  <Sparkles className="w-4 h-4" />
+                  生成分析
+                </Button>
               </div>
             )}
 

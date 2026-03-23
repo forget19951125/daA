@@ -125,15 +125,15 @@ export function ScanStatus({ onScanComplete }: ScanStatusProps) {
         </div>
       ) : null}
 
-      {/* 重置按鈕 — 任务 failed 时显示 */}
-      {status === "failed" && (
+      {/* 重置按钮 — 任务 failed、running 或 pending 时显示 */}
+      {(status === "failed" || isActive) && (
         <Button
           size="sm"
           variant="ghost"
           onClick={() => resetMutation.mutate()}
           disabled={resetMutation.isPending}
           className="gap-1.5 h-7 text-xs text-red-400 hover:text-red-300"
-          title="重置失败的扫描任务"
+          title={isActive ? "中止扫描并重置，可重新启动" : "重置失败的扫描任务"}
         >
           <RotateCcw className="w-3 h-3" />
           重置

@@ -42,11 +42,13 @@ from indicators import scan_stock
 # ─── 数据库连接 ────────────────────────────────────────────────────────────────────────────────
 def get_db_conn(max_retries: int = 3):
     db_url = os.environ.get("DATABASE_URL", "")
-    # 解析 mysql://user:pass@host:port/db
+    # 解析 mysql://user:pass@host:port/db 或 mysql://user@host:port/db（无密码）
     if db_url.startswith("mysql://") or db_url.startswith("mysql2://"):
         db_url_parsed = db_url.split("://", 1)[1]
         user_pass, rest = db_url_parsed.split("@", 1)
-        user, password = user_pass.split(":", 1)
+        parts = user_pass.split(":", 1)
+        user = parts[0]
+        password = parts[1] if len(parts) > 1 else ""
         host_port, db_name = rest.split("/", 1)
         if "?" in db_name:
             db_name = db_name.split("?")[0]
@@ -131,9 +133,9 @@ def fetch_market_cap_map(stock_codes: list, max_retries: int = 3) -> dict:
                 time.sleep(1)
         return {}
 
-    with ThreadPoolExecutor(max_workers=10) as ex:
-        results = list(ex.map(lambda t: _fetch_with_retry(t[1], t[0]), enumerate(batches)))
-    for r in results:
+    # 单线程避免 py_mini_racer/V8 多线程崩溃（Python 3.13 + Windows）
+    for idx, batch in enumerate(batches):
+        r = _fetch_with_retry(batch, idx)
         mv_map.update(r)
 
     print(f"[Scanner] Got market cap for {len(mv_map)}/{len(stock_codes)} stocks")
@@ -219,9 +221,9 @@ def fetch_industry_map(stock_codes: list, max_retries: int = 3) -> dict:
                 time.sleep(1)
         return {}
 
-    with ThreadPoolExecutor(max_workers=10) as ex:
-        results = list(ex.map(lambda t: _fetch_with_retry(t[1], t[0]), enumerate(batches)))
-    for r in results:
+    # 单线程避免 py_mini_racer/V8 多线程崩溃（Python 3.13 + Windows）
+    for idx, batch in enumerate(batches):
+        r = _fetch_with_retry(batch, idx)
         industry_map.update(r)
 
     # 东方财富不足时合并新浪
@@ -370,15 +372,21 @@ _klines_fail_lock = threading.Lock()
 _klines_fail_count = 0
 _klines_fail_max_log = 30  # 前 N 个失败打印完整错误，之后每 50 个打印一次汇总
 
-# akshare stock_zh_a_hist 默认 timeout=None 会导致 requests 无限挂起，必须显式传入
+# akshare 请求超时，避免无限挂起
 _KLINES_REQUEST_TIMEOUT = 20
+
+
+def _code_to_symbol(code: str) -> str:
+    """将 6 位股票代码转为 akshare symbol：sh600000 / sz000001"""
+    return f"sh{code}" if code.startswith(("6", "9")) else f"sz{code}"
+
 
 def _fetch_klines_tencent(code: str, start_date: str, end_date: str) -> pd.DataFrame:
     """
     腾讯数据源（proxy.finance.qq.com），海外访问更稳定
     返回格式与 _fetch_klines_impl 一致: date(str), open, high, low, close, volume
     """
-    symbol = f"sh{code}" if code.startswith(("6", "9")) else f"sz{code}"
+    symbol = _code_to_symbol(code)
     df = ak.stock_zh_a_hist_tx(
         symbol=symbol,
         start_date=start_date,
@@ -399,40 +407,41 @@ def _fetch_klines_tencent(code: str, start_date: str, end_date: str) -> pd.DataF
 
 
 def _fetch_klines_impl(code: str, start_date: str, end_date: str, max_retries: int) -> pd.DataFrame:
-    """内部实现：优先东方财富，失败则回退腾讯（海外友好）"""
+    """内部实现：优先 stock_zh_a_daily（新浪/实时日 K），失败则回退腾讯（海外友好）"""
     global _klines_fail_count
+    symbol = _code_to_symbol(code)
 
-    def _try_em() -> pd.DataFrame:
-        df = ak.stock_zh_a_hist(
-            symbol=code,
-            period="daily",
+    def _try_daily() -> pd.DataFrame:
+        """AkShare stock_zh_a_daily：新浪数据源，实时日 K，延迟约 1–3 分钟"""
+        df = ak.stock_zh_a_daily(
+            symbol=symbol,
+            adjust="qfq",
             start_date=start_date,
             end_date=end_date,
-            adjust="qfq",
-            timeout=_KLINES_REQUEST_TIMEOUT,
         )
         if df is None or len(df) == 0:
             return None
+        # 兼容中英文列名（不同 akshare 版本可能不同）
         col_map = {
             "日期": "date", "开盘": "open", "最高": "high",
             "最低": "low", "收盘": "close", "成交量": "volume",
         }
-        df = df.rename(columns=col_map)
+        df = df.rename(columns={k: v for k, v in col_map.items() if k in df.columns})
         df = df[["date", "open", "high", "low", "close", "volume"]].copy()
         df["date"] = pd.to_datetime(df["date"]).dt.strftime("%Y%m%d")
         df = df.sort_values("date").reset_index(drop=True)
         return df
 
     for attempt in range(1, max_retries + 1):
-        # 1. 尝试东方财富
+        # 1. 尝试 stock_zh_a_daily（新浪实时日 K）
         try:
-            df = _try_em()
+            df = _try_daily()
             if df is not None:
                 return df
         except Exception:
             pass
 
-        # 2. 东方财富失败则回退腾讯（海外用户）
+        # 2. 失败则回退腾讯（海外用户）
         try:
             df = _fetch_klines_tencent(code, start_date, end_date)
             if df is not None and len(df) > 0:
@@ -447,7 +456,7 @@ def _fetch_klines_impl(code: str, start_date: str, end_date: str, max_retries: i
         _klines_fail_count += 1
         n = _klines_fail_count
     if n <= _klines_fail_max_log:
-        print(f"[Scanner] K线拉取失败: {code} (东方财富+腾讯均失败)")
+        print(f"[Scanner] K线拉取失败: {code} (stock_zh_a_daily+腾讯均失败)")
     elif n % 50 == 1:
         print(f"[Scanner] K线拉取失败累计 {n} 只")
     return None
@@ -456,7 +465,7 @@ def _fetch_klines_impl(code: str, start_date: str, end_date: str, max_retries: i
 def fetch_klines_from_network(code: str, start_date: str = None, end_date: str = None,
                                max_retries: int = 2) -> pd.DataFrame:
     """
-    从网络获取单只股票日线数据（直接调用 akshare，无子进程）
+    从网络获取单只股票日线数据（akshare stock_zh_a_daily，新浪数据源，实时日 K）
     start_date/end_date: YYYYMMDD 格式
     返回 DataFrame: date(str YYYYMMDD), open, high, low, close, volume
     """
@@ -797,6 +806,7 @@ SIGNAL_TYPE_NAMES = {
     'bear': 'Bear信号（超级趋势空头）',
     'st_bull': 'Bull信号（超级趋势多头）',
     'st_bear': 'Bear信号（超级趋势空头）',
+    'qsdd': '趋势起点（庄家上穿散户）',
 }
 
 
@@ -1055,7 +1065,7 @@ def supplement_missing_signal_data():
 
 
 # ─── 主扫描流程 ────────────────────────────────────────────────────────────────
-def run_scan(job_id: int, scan_date: str, max_workers: int = 10):
+def run_scan(job_id: int, scan_date: str, max_workers: int = 1, limit: int = None, skip_db: bool = False):
     """
     执行全市场扫描
     job_id: scan_jobs 表中的任务 ID
@@ -1068,7 +1078,8 @@ def run_scan(job_id: int, scan_date: str, max_workers: int = 10):
     4. 只记录 scan_date 当天触发的信号
     注意：不使用长连接，每次数据库操作都创建独立短连接，避免长时间运行导致连接超时
     """
-    update_job_status(job_id, "running")
+    if not skip_db:
+        update_job_status(job_id, "running")
 
     global _klines_fail_count
     _klines_fail_count = 0
@@ -1078,29 +1089,39 @@ def run_scan(job_id: int, scan_date: str, max_workers: int = 10):
     processed = 0
     errors = 0
 
+    def _log(msg):
+        print(msg, flush=True)
+
     try:
+        _log("[Scanner] Step 1/4: Fetching stock list...")
         stock_list = get_stock_list()
         total = len(stock_list)
 
         # 更新总股票数
-        _conn = get_db_conn()
-        try:
-            cur = _conn.cursor()
-            cur.execute("UPDATE scan_jobs SET totalStocks=%s WHERE id=%s", (total, job_id))
-            _conn.commit()
-            cur.close()
-        finally:
-            _conn.close()
+        if not skip_db:
+            _conn = get_db_conn()
+            try:
+                cur = _conn.cursor()
+                cur.execute("UPDATE scan_jobs SET totalStocks=%s WHERE id=%s", (total, job_id))
+                _conn.commit()
+                cur.close()
+            finally:
+                _conn.close()
 
-        print(f"[Scanner] Starting scan for {total} stocks on {scan_date}")
+        if limit:
+            stock_list = stock_list.head(limit)
+            total = len(stock_list)
+            _log(f"[Scanner] (--limit {limit}) Starting scan for {total} stocks on {scan_date}")
+        else:
+            _log(f"[Scanner] Starting scan for {total} stocks on {scan_date}")
 
-        # 批量获取所有股票的行业信息和市值信息（并行拉取，加速启动）
+        # 批量获取行业和市值（单线程，避免 py_mini_racer 多线程崩溃）
         all_codes = stock_list['code'].tolist()
-        with ThreadPoolExecutor(max_workers=2) as ex:
-            industry_future = ex.submit(fetch_industry_map, all_codes)
-            mv_future = ex.submit(fetch_market_cap_map, all_codes)
-            industry_map = industry_future.result()
-            mv_map = mv_future.result()
+        _log("[Scanner] Step 2/4: Fetching industry map...")
+        industry_map = fetch_industry_map(all_codes)
+        _log("[Scanner] Step 3/4: Fetching market cap...")
+        mv_map = fetch_market_cap_map(all_codes)
+        _log("[Scanner] Step 4/4: Scanning stocks...")
 
         # 每只股票需要独立的数据库连接（多线程不能共享连接）
         def process_one(row):
@@ -1146,20 +1167,24 @@ def run_scan(job_id: int, scan_date: str, max_workers: int = 10):
             futures = {executor.submit(process_one, row): row for row in stock_rows}
             for future in as_completed(futures):
                 processed += 1
+                row = futures[future]
+                code, name = row.get("code", ""), row.get("name", "")
                 try:
                     sigs = future.result(timeout=60)
                     all_signals.extend(sigs)
+                    n_sig = len(sigs)
+                    print(f"[Scanner] {processed}/{total} {code} {name} {'+' + str(n_sig) if n_sig else ''}")
                 except Exception as e:
                     errors += 1
+                    print(f"[Scanner] {processed}/{total} {code} {name} err")
 
-                # 每处理 100 只更新进度（使用独立短连接）
-                if processed % 100 == 0:
+                # 每处理 100 只更新数据库进度
+                if not skip_db and processed % 100 == 0:
                     current_total = total_signals + len(all_signals)
-                    print(f"[Scanner] Progress: {processed}/{total}, signals: {current_total}")
                     update_job_progress(job_id, processed, current_total)
 
                 # 每 200 只批量写入一次（使用独立短连接）
-                if len(all_signals) >= 200:
+                if not skip_db and len(all_signals) >= 200:
                     total_signals += len(all_signals)
                     _c = get_db_conn()
                     try:
@@ -1171,19 +1196,21 @@ def run_scan(job_id: int, scan_date: str, max_workers: int = 10):
         # 写入剩余信号
         if all_signals:
             total_signals += len(all_signals)
-            _c = get_db_conn()
-            try:
-                insert_signals(_c, all_signals, scan_date)
-            finally:
-                _c.close()
+            if not skip_db:
+                _c = get_db_conn()
+                try:
+                    insert_signals(_c, all_signals, scan_date)
+                finally:
+                    _c.close()
 
-        update_job_status(job_id, "completed", processed, total_signals)
+        if not skip_db:
+            update_job_status(job_id, "completed", processed, total_signals)
         print(f"[Scanner] Scan completed: {processed} stocks, signals: {total_signals}, errors: {errors}")
         if _klines_fail_count > 0:
             print(f"[Scanner] K线拉取失败: {_klines_fail_count} 只股票 (详见上方日志)")
 
         # 扫描完成后自动触发 DeepSeek 分析（异步，不阻塞扫描完成状态）
-        if total_signals > 0:
+        if not skip_db and total_signals > 0:
             print(f"[Scanner] Starting auto DeepSeek analysis for {total_signals} signals...")
             try:
                 auto_analyze_signals(scan_date)
@@ -1193,7 +1220,8 @@ def run_scan(job_id: int, scan_date: str, max_workers: int = 10):
     except Exception as e:
         tb = traceback.format_exc()
         print(f"[Scanner] Fatal error: {e}\n{tb}")
-        update_job_status(job_id, "failed", error=str(e))
+        if not skip_db:
+            update_job_status(job_id, "failed", error=str(e))
 
 
 # ─── 入口 ──────────────────────────────────────────────────────────────────────
@@ -1202,12 +1230,20 @@ if __name__ == "__main__":
     parser.add_argument("--supplement", action="store_true", help="启动时补全缺失市值/机构/AI 的信号")
     parser.add_argument("--job-id", type=int)
     parser.add_argument("--scan-date", type=str)
-    parser.add_argument("--workers", type=int, default=10)
+    parser.add_argument("--workers", type=int, default=1,
+                        help="并发数，1=单线程(避免 py_mini_racer/V8 崩溃)，可试 2–10")
+    parser.add_argument("--limit", type=int, default=None,
+                        help="仅扫描前 N 只股票（调试用）")
+    parser.add_argument("--test", action="store_true",
+                        help="测试模式：不写 DB，仅跑 3 只股票定位卡点")
     args = parser.parse_args()
 
     if args.supplement:
         supplement_missing_signal_data()
+    elif args.test:
+        # 测试模式：无 job_id，只跑 3 只，定位卡在哪
+        run_scan(0, args.scan_date or "20260320", 1, limit=3, skip_db=True)
     else:
         if args.job_id is None or args.scan_date is None:
             parser.error("--job-id and --scan-date are required when not using --supplement")
-        run_scan(args.job_id, args.scan_date, args.workers)
+        run_scan(args.job_id, args.scan_date, args.workers, limit=args.limit)

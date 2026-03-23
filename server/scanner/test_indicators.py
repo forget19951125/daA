@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 import pandas as pd
 import pytest
-from indicators import calc_atr, calc_supertrend_signals, calc_zjxc_dmi_signals, scan_stock
+from indicators import calc_atr, calc_supertrend_signals, calc_zjxc_dmi_signals, calc_trend_start_signal, scan_stock
 
 
 def make_df(n=200, seed=42):
@@ -177,8 +177,25 @@ class TestScanStock:
         result_no_date = scan_stock(df, "000001", "平安銀行", "SZ")
         assert len(result_with_date) == len(result_no_date)
 
+    def test_trend_start_signal_returns_boolean(self):
+        """趋势起点信号返回布尔序列"""
+        df = make_df(200)
+        qsdd = calc_trend_start_signal(df, "000001")
+        assert len(qsdd) == len(df)
+        assert qsdd.dtype == bool
+
+    def test_trend_start_limit_pct_by_market(self):
+        """不同市场涨停幅度正确：主板10%，创业板20%，北交所30%"""
+        from indicators import _get_limit_pct
+        assert _get_limit_pct("600000") == 0.1
+        assert _get_limit_pct("000001") == 0.1
+        assert _get_limit_pct("300001") == 0.2
+        assert _get_limit_pct("688001") == 0.2
+        assert _get_limit_pct("430001") == 0.3
+        assert _get_limit_pct("830001") == 0.3
+
     def test_signal_structure(self):
-        """信号数据结构正确，signalType 只能是四种之一"""
+        """信号数据结构正确，signalType 为五种之一"""
         df = make_df(300)
         result = scan_stock(df, "000001", "平安銀行", "SZ")
         for signal in result:
@@ -188,7 +205,7 @@ class TestScanStock:
             assert "signalDate" in signal
             assert "closePrice" in signal
             assert "changePercent" in signal
-            assert signal["signalType"] in ("bull", "bear", "zjxc_long", "zjxc_short"), \
+            assert signal["signalType"] in ("bull", "bear", "zjxc_long", "zjxc_short", "qsdd"), \
                 f"Unknown signalType: {signal['signalType']}"
             assert signal["stockCode"] == "000001"
             assert signal["stockName"] == "平安銀行"

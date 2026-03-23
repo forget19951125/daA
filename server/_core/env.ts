@@ -8,3 +8,10 @@ export const ENV = {
   forgeApiUrl: process.env.BUILT_IN_FORGE_API_URL ?? "",
   forgeApiKey: process.env.BUILT_IN_FORGE_API_KEY ?? "",
 };
+
+/** Windows 默认用 python，Unix 用 python3；PYTHON_PATH 可覆盖 */
+export function getPythonBin(): string {
+  const configured = process.env.PYTHON_PATH?.trim();
+  if (configured) return configured;
+  return process.platform === "win32" ? "python" : "python3";
+}

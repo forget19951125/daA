@@ -143,7 +143,7 @@ export async function getSignals(params: {
 
 export async function getSignalSummary(signalDate: string) {
   const db = await getDb();
-  if (!db) return { bull: 0, bear: 0, dmi_bull: 0, dmi_bear: 0, total: 0 };
+  if (!db) return { bull: 0, bear: 0, dmi_bull: 0, dmi_bear: 0, qsdd: 0, total: 0 };
 
   const result = await db
     .select({
@@ -154,7 +154,7 @@ export async function getSignalSummary(signalDate: string) {
     .where(eq(stockSignals.signalDate, signalDate))
     .groupBy(stockSignals.signalType);
 
-  const summary = { bull: 0, bear: 0, dmi_bull: 0, dmi_bear: 0, total: 0 };
+  const summary = { bull: 0, bear: 0, dmi_bull: 0, dmi_bear: 0, qsdd: 0, total: 0 };
   for (const row of result) {
     summary[row.signalType as keyof typeof summary] = Number(row.count);
     summary.total += Number(row.count);
